@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="配布マップ">
+<meta name="theme-color" content="#1b6b4a">
+<title>配布マップ</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --bg: #f6f7f5;
+    --panel: #ffffff;
+    --fg: #1d2420;
+    --muted: #66706a;
+    --line: #d9ded9;
+    --accent: #1b6b4a;
+    --done: #1e8e5a;
+    --todo: #d64545;
+    --me: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { height: 100dvh; }
+  body {
+    display: flex; flex-direction: column;
+    background: var(--bg); color: var(--fg);
+    font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  }
+  header {
+    background: var(--panel); border-bottom: 1px solid var(--line);
+    padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  }
+  [hidden] { display: none !important; }
+  .bsec { position: relative; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bsec input[type=search] { flex: 1; min-width: 200px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .bsec button, .bsec label.btn2 { border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer; }
+  .bres { position: absolute; left: 12px; right: 12px; top: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-height: 40vh; overflow: auto; z-index: 1200; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+  .bres button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 10px; }
+  .bres button:hover { background: var(--bg); }
+  .bres div { padding: 8px 10px; color: var(--muted); }
+  .binfo { width: 100%; font-size: 13px; }
+  .binfo.muted { color: var(--muted); font-size: 12px; }
+  .leaflet-tooltip.bname { background: transparent; border: 0; box-shadow: none; color: #5b21b6; font-weight: 700; font-size: 13px; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
+  .leaflet-tooltip.bname::before { display: none; }
+  h1 { font-size: 16px; margin: 0; }
+  .stats { display: flex; gap: 14px; align-items: baseline; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .stats b { font-size: 18px; }
+  .bar { width: 100%; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--done); transition: width .2s; }
+  .modes { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .modes button { border: 0; background: var(--panel); padding: 8px 14px; font: inherit; color: var(--fg); cursor: pointer; }
+  .modes button + button { border-left: 1px solid var(--line); }
+  .modes button.on { background: var(--accent); color: #fff; }
+  #map { flex: 1; min-height: 0; }
+  footer {
+    background: var(--panel); border-top: 1px solid var(--line);
+    padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px;
+  }
+  footer button, footer label.btn {
+    border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+    border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer;
+  }
+  footer button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  footer button.rec { background: var(--todo); border-color: var(--todo); color: #fff; }
+  button:focus-visible, label.btn:focus-within { outline: 2px solid var(--me); outline-offset: 2px; }
+  #toast {
+    position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    background: rgba(29,36,32,.92); color: #fff; padding: 8px 14px; border-radius: 8px;
+    z-index: 1000; max-width: 90%; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  #toast.show { opacity: 1; }
+  .hint { color: var(--muted); font-size: 12px; width: 100%; }
+  .hname { font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 4px; color: var(--fg); background: rgba(255,255,255,.92); border: 1px solid var(--line); }
+  body.far .hname { display: none; }
+  .editbox { display: flex; flex-direction: column; gap: 6px; min-width: 190px; }
+  .editbox label { font-size: 12px; color: var(--muted); }
+  .editbox input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
+  .editbox button { font: inherit; padding: 6px 10px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+  /* ---- 携帯向け ---- */
+  header { padding-top: calc(8px + env(safe-area-inset-top, 0px)); padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); gap: 6px 12px; }
+  .bsec { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+  .bsec input[type=search] { font-size: 16px; min-width: 0; }
+  .bsec .binfo button { margin: 2px 6px 2px 0; }
+  .modes { flex: 1 1 auto; }
+  .modes button { flex: 1 1 0; min-height: 44px; padding: 8px 6px; }
+  .stats { margin-left: 0; flex: 1 1 100%; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .stats b { font-size: 16px; }
+  .bsec button, .bsec label.btn2 { min-height: 44px; }
+  #mapwrap { flex: 1; min-height: 0; position: relative; }
+  #map { position: absolute; inset: 0; flex: none; }
+  .fabs { position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 1000; display: flex; flex-direction: column; gap: 10px; }
+  .fab { min-width: 76px; min-height: 56px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 14px; font: inherit; font-weight: 600; line-height: 1.25; box-shadow: 0 2px 10px rgba(0,0,0,.28); cursor: pointer; padding: 6px 10px; }
+  .fab.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1500; max-height: 78dvh; overflow: auto; background: var(--panel); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.25); padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  #sheet h2 { font-size: 12px; color: var(--muted); margin: 14px 0 6px; letter-spacing: .04em; }
+  #sheet .sheet-head { display: flex; justify-content: space-between; align-items: center; }
+  #sheet .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  #sheet button, #sheet label.btn { border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 10px; padding: 10px 14px; min-height: 44px; font: inherit; cursor: pointer; display: inline-flex; align-items: center; }
+  #sheet button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #sheet button.rec { background: var(--todo); border-color: var(--todo); color: #fff; }
+  #sheet .hint { margin-top: 14px; }
+  .editbox input { font-size: 16px; padding: 8px 10px; }
+  .editbox button { min-height: 40px; }
+  .leaflet-popup-content { margin: 12px 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="modes" role="group" aria-label="操作モード">
+    <button id="m-mark" class="on" type="button">配布の印</button>
+    <button id="m-add" type="button" hidden>家を追加</button>
+    <button id="m-edit" type="button">表札・建物</button>
+    <button id="m-del" type="button">削除</button>
+  </div>
+  <div class="stats">
+    <span>配布済 <b id="n-done">0</b></span>
+    <span>未配布 <b id="n-todo">0</b></span>
+    <span>部数 <b id="n-q">0 / 0</b></span>
+    <span><b id="n-pct">0</b>%</span>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+</header>
+
+<section class="bsec">
+  <input id="q" type="search" placeholder="町丁目を検索（例：新横浜）" autocomplete="off" aria-label="町丁目を検索">
+  <button id="b-menu" type="button" aria-expanded="false" aria-controls="sheet">メニュー</button>
+  <div id="bres" class="bres" hidden></div>
+  <div id="bstat" class="binfo muted"></div>
+  <div id="binfo" class="binfo"></div>
+  <div id="bact" class="binfo" hidden>
+    <button id="b-load" type="button">この町丁の家を取り込む</button>
+    <button id="b-allon" type="button">全部配布済みにする</button>
+    <button id="b-alloff" type="button">全部未配布に戻す</button>
+  </div>
+</section>
+
+<div id="mapwrap">
+  <div id="map"></div>
+  <div class="fabs">
+    <button id="b-locate" class="fab primary" type="button">現在地</button>
+    <button id="b-near" class="fab" type="button">近くを<br>配布済み</button>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<div id="sheet" hidden>
+  <div class="sheet-head"><b>メニュー</b><button id="b-menu-close" type="button">閉じる</button></div>
+  <h2>配布エリア</h2>
+  <div class="row">
+    <label class="btn">境界データを読み込む<input id="f-bound" type="file" accept=".zip,.geojson,.json" multiple hidden></label>
+    <button id="b-bclear" type="button">境界を消す</button>
+  </div>
+  <h2>GPS</h2>
+  <div class="row">
+    <button id="b-track" type="button">軌跡の記録を開始</button>
+    <button id="b-bulk" class="primary" type="button" hidden>この範囲の建物を取り込む</button>
+  </div>
+  <h2>データ</h2>
+  <div class="row">
+    <button id="b-save" type="button">報告用CSVを保存</button>
+    <label class="btn">配布先リストを読み込む（住所CSV）<input id="f-list" type="file" accept=".csv,text/csv" hidden></label>
+    <label class="btn">保存したCSVを読み込む<input id="f-load" type="file" accept=".csv,text/csv" hidden></label>
+    <button id="b-clear" type="button">全消去</button>
+  </div>
+  <div class="hint">使い方：上の検索欄で町丁目を検索して境界を表示し、「この町丁の家を取り込む」で家の形が入ります。全部配るときは「全部配布済みにする」で一括して印がつきます。「配布の印」モードで家をタップすると、1軒ずつ 未配布（赤）⇔ 配布済み（緑）を切り替えられます（配らなかった家を戻すときなど）。「表札・建物名」モードで家をタップすると、表札や建物名・住所を入力できます。マンション・アパートは「配布数」に戸数を入れると、地図にも「○部」と出て、画面上の部数にも数えられます（空欄は1部）。配布先リストのCSVに「配布数」の列があれば、一括でも入ります。物置などの不要な建物は「削除」モードで消せます。データはこのブラウザに自動保存されます。</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  var KEY = 'haifu-map-v1';
+  var state = { houses: [], track: [], view: null };
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (raw) { var s = JSON.parse(raw); state.houses = s.houses || []; state.track = s.track || []; state.view = s.view || null; }
+  } catch (e) {}
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) { if (!save.warned) { save.warned = true; toast('保存の容量がいっぱいです。CSVを保存して、不要な建物を削除してください'); } }
+  }
+
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2800);
+  }
+
+  // ---- map ----
+  var start = state.view ? [state.view.lat, state.view.lng] : [36.2, 138.25];
+  var zoom = state.view ? state.view.z : 5;
+  var map = L.map('map', { preferCanvas: true }).setView(start, zoom);
+  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', {
+    minZoom: 5,
+    maxZoom: 19,
+    maxNativeZoom: 18,
+    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（国土地理院） / 建物の形：&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  map.on('moveend', function () {
+    var c = map.getCenter();
+    state.view = { lat: c.lat, lng: c.lng, z: map.getZoom() };
+    save();
+  });
+
+  var layer = L.layerGroup().addTo(map);
+  var markers = new Map();
+  var trackLine = L.polyline(state.track, { color: '#2563eb', weight: 4, opacity: 0.7 }).addTo(map);
+
+  var COLOR_DONE = '#1e8e5a', COLOR_TODO = '#d64545';
+  function style(h) {
+    if (h.poly) {
+      var c = h.done ? COLOR_DONE : COLOR_TODO;
+      return { color: c, weight: 2, fillColor: c, fillOpacity: h.done ? 0.65 : 0.4, bubblingMouseEvents: false };
+    }
+    return { radius: 11, color: '#ffffff', weight: 2, fillColor: h.done ? COLOR_DONE : COLOR_TODO, fillOpacity: 0.95, bubblingMouseEvents: false };
+  }
+
+  var mode = 'mark';
+  function setMode(m) {
+    mode = m;
+    ['mark', 'add', 'edit', 'del'].forEach(function (k) {
+      document.getElementById('m-' + k).classList.toggle('on', k === m);
+    });
+    if (m === 'add') toast('地図をタップすると、1軒ぶんのピンが立ちます。立てたあと、建物名・お名前を入力できます');
+    if (m === 'edit') toast('家をタップすると、表札・建物名を入力できます');
+    if (m === 'del') toast('削除したいピンをタップしてください');
+  }
+  ['mark', 'add', 'edit', 'del'].forEach(function (k) {
+    document.getElementById('m-' + k).addEventListener('click', function () { setMode(k); });
+  });
+
+  var SHOW_NAMES = true; // 名前の表示は使わない（町丁目の境界検索に集約）
+  function refreshLabel(h) {
+    var m = markers.get(h);
+    if (!m || !SHOW_NAMES) return;
+    m.unbindTooltip();
+    if (h.name || h.addr || qtyOf(h) > 1) {
+      var tip = document.createElement('div');
+      if (h.name) {
+        var t1 = document.createElement('div');
+        t1.textContent = h.name;
+        tip.appendChild(t1);
+      }
+      if (h.addr) {
+        var t2 = document.createElement('div');
+        t2.textContent = h.addr;
+        t2.style.fontWeight = '400';
+        t2.style.fontSize = '11px';
+        tip.appendChild(t2);
+      }
+      if (qtyOf(h) > 1) {
+        var t3 = document.createElement('div');
+        t3.textContent = qtyOf(h) + '部';
+        t3.style.color = '#b45309';
+        tip.appendChild(t3);
+      }
+      m.bindTooltip(tip, h.poly
+        ? { permanent: true, direction: 'center', className: 'hname' }
+        : { permanent: true, direction: 'right', offset: [10, 0], className: 'hname' });
+    }
+  }
+
+  function openEdit(h) {
+    var m = markers.get(h);
+    if (!m) return;
+    var box = document.createElement('div');
+    box.className = 'editbox';
+    var lab = document.createElement('label');
+    lab.textContent = '表札・建物名';
+    lab.htmlFor = 'in-name';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'in-name';
+    input.value = h.name || '';
+    input.placeholder = '例：サンプルハイツ 201';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '保存';
+    var lab2 = document.createElement('label');
+    lab2.textContent = '住所・番地';
+    lab2.htmlFor = 'in-addr';
+    var input2 = document.createElement('input');
+    input2.type = 'text';
+    input2.id = 'in-addr';
+    input2.value = h.addr || '';
+    input2.placeholder = '例：○○町1-2-3';
+    var lab3 = document.createElement('label');
+    lab3.textContent = '配布数（部数。マンション・アパートは戸数）';
+    lab3.htmlFor = 'in-qty';
+    var input3 = document.createElement('input');
+    input3.type = 'number';
+    input3.min = '1';
+    input3.step = '1';
+    input3.inputMode = 'numeric';
+    input3.id = 'in-qty';
+    input3.value = h.qty > 0 ? h.qty : '';
+    input3.placeholder = '空欄は1部';
+    function commit() {
+      h.name = input.value.trim();
+      h.addr = input2.value.trim();
+      var qv = parseInt(input3.value, 10);
+      h.qty = qv > 0 ? qv : 0;
+      save();
+      refreshLabel(h);
+      updateStats();
+      map.closePopup();
+    }
+    btn.addEventListener('click', commit);
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') commit(); });
+    input2.addEventListener('keydown', function (e) { if (e.key === 'Enter') commit(); });
+    input3.addEventListener('keydown', function (e) { if (e.key === 'Enter') commit(); });
+    box.appendChild(lab); box.appendChild(input);
+    box.appendChild(lab2); box.appendChild(input2);
+    box.appendChild(lab3); box.appendChild(input3);
+    box.appendChild(btn);
+    L.popup({ minWidth: 200 }).setLatLng([h.lat, h.lng]).setContent(box).openOn(map);
+    setTimeout(function () { input.focus(); }, 50);
+  }
+
+  map.on('zoomend', function () { document.body.classList.toggle('far', map.getZoom() < 17); });
+  document.body.classList.toggle('far', map.getZoom() < 17);
+
+  function now() {
+    var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function qtyOf(h) {
+    var q = parseInt(h.qty, 10);
+    return q > 0 ? q : 1;
+  }
+
+  function updateStats() {
+    var done = 0, total = state.houses.length, dq = 0, tq = 0;
+    state.houses.forEach(function (h) {
+      var q = qtyOf(h);
+      tq += q;
+      if (h.done) { done++; dq += q; }
+    });
+    document.getElementById('n-done').textContent = done;
+    document.getElementById('n-todo').textContent = total - done;
+    document.getElementById('n-q').textContent = dq.toLocaleString() + ' / ' + tq.toLocaleString();
+    var pct = tq ? Math.round(dq / tq * 100) : 0;
+    document.getElementById('n-pct').textContent = pct;
+    document.getElementById('bar').style.width = pct + '%';
+    refreshBoundInfo();
+  }
+
+  function addMarker(h) {
+    var m = h.poly ? L.polygon(h.poly, style(h)) : L.circleMarker([h.lat, h.lng], style(h));
+    m.on('click', function () {
+      if (mode === 'mark') {
+        h.done = !h.done;
+        h.at = h.done ? now() : '';
+        m.setStyle(style(h));
+        save(); updateStats();
+      } else if (mode === 'edit') {
+        openEdit(h);
+      } else if (mode === 'del') {
+        layer.removeLayer(m);
+        markers.delete(h);
+        state.houses.splice(state.houses.indexOf(h), 1);
+        save(); updateStats();
+      }
+    });
+    m.addTo(layer);
+    markers.set(h, m);
+    refreshLabel(h);
+  }
+
+  // ---- 建物の形（OpenStreetMap / Overpass API）----
+  var OVERPASS = 'https://overpass-api.de/api/interpreter';
+  var SKIP_KINDS = ['shed', 'garage', 'garages', 'carport', 'roof', 'service', 'greenhouse', 'hut', 'cabin', 'ruins', 'construction', 'container', 'toilets', 'static_caravan'];
+
+  var OVERPASS_EPS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter'
+  ];
+  function overpass(q) {
+    function t(i) {
+      return fetch(OVERPASS_EPS[i], {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(q)
+      }).then(function (r) {
+        if (!r.ok) throw new Error('http ' + r.status);
+        return r.json();
+      }).catch(function (e) {
+        if (i + 1 < OVERPASS_EPS.length) return t(i + 1);
+        throw e;
+      });
+    }
+    return t(0);
+  }
+  function overpassReason(e) {
+    var m = e && e.message ? e.message : '';
+    if (/http 429|http 504|http 503/.test(m)) return 'サーバーが混み合っています。1〜2分あけて、もう一度お試しください';
+    return 'OpenStreetMapのサーバーに接続できませんでした。インターネットの接続、または会社のネットワークの制限（「overpass-api.de」への接続が止められていないか）をご確認ください';
+  }
+
+  function toBuilding(el) {
+    if (!el.geometry || el.geometry.length < 4) return null;
+    var poly = el.geometry.map(function (g) { return [g.lat, g.lon]; });
+    var c = L.latLngBounds(poly).getCenter();
+    var tags = el.tags || {};
+    return { id: el.id, poly: poly, lat: c.lat, lng: c.lng, name: tags.name || '', addr: addrFromTags(tags), kind: tags.building || '' };
+  }
+
+  function addrFromTags(t) {
+    if (t['addr:full']) return t['addr:full'];
+    var head = [t['addr:province'], t['addr:city'], t['addr:suburb'], t['addr:quarter'], t['addr:neighbourhood']].filter(Boolean).join('');
+    var tail = [t['addr:block_number'], t['addr:housenumber']].filter(Boolean).join('-');
+    return head + tail;
+  }
+
+  function inPoly(lat, lng, poly) {
+    var inside = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var yi = poly[i][0], xi = poly[i][1], yj = poly[j][0], xj = poly[j][1];
+      if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function findBuilding(lat, lng) {
+    var q = '[out:json][timeout:15];way(around:20,' + lat + ',' + lng + ')["building"];out geom;';
+    return overpass(q).then(function (d) {
+      var list = d.elements.map(toBuilding).filter(Boolean);
+      return list.filter(function (b) { return inPoly(lat, lng, b.poly); })[0] || null;
+    }).catch(function () { return null; });
+  }
+
+  map.on('click', function (e) {
+    if (mode !== 'add') return;
+    var ll = e.latlng;
+    toast('建物の形を探しています…');
+    findBuilding(ll.lat, ll.lng).then(function (b) {
+      if (b && state.houses.some(function (x) { return x.osm === b.id; })) {
+        toast('この建物はすでに追加されています');
+        return;
+      }
+      var h;
+      if (b) {
+        h = { lat: b.lat, lng: b.lng, poly: b.poly, osm: b.id, name: b.name, addr: b.addr, done: false, at: '' };
+      } else {
+        h = { lat: ll.lat, lng: ll.lng, done: false, at: '', name: '' };
+        toast('建物の形を取得できなかったので、丸いピンにしました');
+      }
+      state.houses.push(h);
+      addMarker(h);
+      save(); updateStats();
+    });
+  });
+
+  document.getElementById('b-bulk').addEventListener('click', function () {
+    if (map.getZoom() < 16) {
+      toast('地図をもう少し拡大してください（配布する範囲を、数百メートル四方で表示）');
+      return;
+    }
+    var b = map.getBounds();
+    toast('建物を取得しています…');
+    var q = '[out:json][timeout:25];way["building"](' + b.getSouth() + ',' + b.getWest() + ',' + b.getNorth() + ',' + b.getEast() + ');out geom;';
+    overpass(q).then(function (d) {
+      var have = {};
+      state.houses.forEach(function (h) { if (h.osm) have[h.osm] = true; });
+      var added = 0, dup = 0, skipped = 0;
+      d.elements.forEach(function (el) {
+        var bd = toBuilding(el);
+        if (!bd) return;
+        if (have[bd.id]) { dup++; return; }
+        if (SKIP_KINDS.indexOf(bd.kind) >= 0) { skipped++; return; }
+        if (added >= 2000) return;
+        var h = { lat: bd.lat, lng: bd.lng, poly: bd.poly, osm: bd.id, name: bd.name, addr: bd.addr, done: false, at: '' };
+        state.houses.push(h);
+        addMarker(h);
+        added++;
+      });
+      save(); updateStats();
+      toast(added + '軒を取り込みました' + (dup ? '（追加済み ' + dup + '軒は除く）' : '') + (skipped ? '。物置・車庫など ' + skipped + '棟は除きました' : ''));
+    }).catch(function () {
+      toast('取得できませんでした。しばらくしてからもう一度お試しください');
+    });
+  });
+
+  state.houses.forEach(addMarker);
+  updateStats();
+
+  // ---- GPS ----
+  var meDot = null, meCircle = null, here = null, watchId = null;
+  function showMe(pos) {
+    var ll = [pos.coords.latitude, pos.coords.longitude];
+    here = { lat: ll[0], lng: ll[1], acc: pos.coords.accuracy };
+    if (!meDot) {
+      meCircle = L.circle(ll, { radius: pos.coords.accuracy, color: '#2563eb', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
+      meDot = L.circleMarker(ll, { radius: 8, color: '#ffffff', weight: 3, fillColor: '#2563eb', fillOpacity: 1, interactive: false }).addTo(map);
+    } else {
+      meDot.setLatLng(ll); meCircle.setLatLng(ll); meCircle.setRadius(pos.coords.accuracy);
+    }
+  }
+  function geoError(err) {
+    var msg = '現在地を取得できませんでした。';
+    if (err && err.code === 1) msg = '位置情報の利用が許可されていません。ブラウザの設定で許可してください。';
+    else if (err && err.code === 3) msg = '現在地の取得がタイムアウトしました。';
+    toast(msg);
+  }
+  function needGeo() {
+    if (!navigator.geolocation) { toast('このブラウザは位置情報に対応していません'); return false; }
+    return true;
+  }
+
+  document.getElementById('b-locate').addEventListener('click', function () {
+    if (!needGeo()) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      showMe(pos);
+      map.setView([pos.coords.latitude, pos.coords.longitude], 18);
+    }, geoError, { enableHighAccuracy: true, timeout: 15000 });
+  });
+
+  function meters(a, b) {
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+
+  document.getElementById('b-near').addEventListener('click', function () {
+    if (!needGeo()) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      showMe(pos);
+      var n = 0;
+      state.houses.forEach(function (h) {
+        if (!h.done && (meters(here, h) <= 15 || (h.poly && inPoly(here.lat, here.lng, h.poly)))) {
+          h.done = true; h.at = now();
+          markers.get(h).setStyle(style(h));
+          n++;
+        }
+      });
+      save(); updateStats();
+      toast(n ? n + '軒を配布済みにしました' : '15m以内に未配布の家がありません');
+    }, geoError, { enableHighAccuracy: true, timeout: 15000 });
+  });
+
+  var trackBtn = document.getElementById('b-track');
+  trackBtn.addEventListener('click', function () {
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+      trackBtn.textContent = '軌跡の記録を開始';
+      trackBtn.classList.remove('rec');
+      toast('軌跡の記録を止めました');
+      return;
+    }
+    if (!needGeo()) return;
+    watchId = navigator.geolocation.watchPosition(function (pos) {
+      showMe(pos);
+      if (pos.coords.accuracy > 50) return;
+      var p = [pos.coords.latitude, pos.coords.longitude];
+      var last = state.track[state.track.length - 1];
+      if (last && meters({ lat: last[0], lng: last[1] }, { lat: p[0], lng: p[1] }) < 3) return;
+      state.track.push(p);
+      trackLine.addLatLng(p);
+      save();
+    }, geoError, { enableHighAccuracy: true, maximumAge: 2000 });
+    trackBtn.textContent = '軌跡を記録中（タップで停止）';
+    trackBtn.classList.add('rec');
+    toast('歩いた道すじを記録します');
+  });
+
+  // ---- CSV ----
+  document.getElementById('b-save').addEventListener('click', function () {
+    var rows = [['番号', '緯度', '経度', '状態', '配布日時', '建物名・お名前', '住所', '配布数']];
+    var q = function (s) { return '"' + String(s || '').replace(/"/g, '""') + '"'; };
+    state.houses.forEach(function (h, i) {
+      rows.push([i + 1, h.lat.toFixed(6), h.lng.toFixed(6), h.done ? '配布済み' : '未配布', h.at || '', q(h.name), q(h.addr), qtyOf(h)]);
+    });
+    var text = '﻿' + rows.map(function (r) { return r.join(','); }).join('\r\n');
+    var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '配布報告_' + now().slice(0, 10) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+
+  function parseCsv(t) {
+    var rows = [], row = [], f = '', q = false;
+    for (var i = 0; i < t.length; i++) {
+      var ch = t[i];
+      if (q) {
+        if (ch === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else { q = false; } }
+        else { f += ch; }
+      } else if (ch === '"') { q = true; }
+      else if (ch === ',') { row.push(f); f = ''; }
+      else if (ch === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+      else if (ch !== '\r') { f += ch; }
+    }
+    row.push(f); rows.push(row);
+    return rows;
+  }
+
+  document.getElementById('f-load').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var rows = parseCsv(String(reader.result).replace(/^﻿/, ''));
+      var added = 0;
+      rows.forEach(function (c) {
+        var lat = parseFloat(c[1]), lng = parseFloat(c[2]);
+        if (isNaN(lat) || isNaN(lng)) return;
+        var done = /配布済/.test(c[3] || '');
+        var h = { lat: lat, lng: lng, done: done, at: done ? (c[4] || '') : '', name: (c[5] || '').trim(), addr: (c[6] || '').trim(), qty: parseInt(c[7], 10) > 1 ? parseInt(c[7], 10) : 0 };
+        state.houses.push(h);
+        addMarker(h);
+        added++;
+      });
+      save(); updateStats();
+      if (added) {
+        var pts = state.houses.map(function (h) { return [h.lat, h.lng]; });
+        map.fitBounds(pts, { padding: [30, 30] });
+      }
+      toast(added + '軒を読み込みました');
+      e.target.value = '';
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+
+  // ---- 配布先リスト（住所CSV）----
+  function geocode(q) {
+    return fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent(q))
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (a) {
+        if (!a || !a.length) return null;
+        var c = a[0].geometry.coordinates;
+        return { lat: c[1], lng: c[0] };
+      })
+      .catch(function () { return null; });
+  }
+
+  document.getElementById('f-list').addEventListener('change', function (e) {
+    var input = e.target;
+    var file = input.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var rows = parseCsv(String(reader.result).replace(/^﻿/, '')).filter(function (r) { return r.join('').trim() !== ''; });
+      var head = rows.shift() || [];
+      function col(re) {
+        for (var i = 0; i < head.length; i++) { if (re.test(head[i])) return i; }
+        return -1;
+      }
+      var ca = col(/住所/), cn = col(/建物|名前|氏名/), clat = col(/緯度/), clng = col(/経度/), cq = col(/配布数|部数|戸数/);
+      input.value = '';
+      if (ca < 0 && (clat < 0 || clng < 0)) {
+        toast('1行目に「住所」「建物名・お名前」などの見出しが必要です');
+        return;
+      }
+      var attached = 0, created = 0, failed = 0, i = 0;
+      function finish() {
+        save(); updateStats();
+        toast('名前を付けた建物 ' + attached + '軒、新しく追加 ' + created + '軒、位置が見つからなかった行 ' + failed + '件');
+      }
+      function step() {
+        if (i >= rows.length) { finish(); return; }
+        var r = rows[i++];
+        var name = cn >= 0 ? (r[cn] || '').trim() : '';
+        var qty = cq >= 0 ? parseInt(r[cq], 10) : NaN;
+        var addr = ca >= 0 ? (r[ca] || '').trim() : '';
+        toast('読み込み中… ' + i + ' / ' + rows.length);
+        var lat = clat >= 0 ? parseFloat(r[clat]) : NaN, lng = clng >= 0 ? parseFloat(r[clng]) : NaN;
+        var p = (!isNaN(lat) && !isNaN(lng)) ? Promise.resolve({ lat: lat, lng: lng }) : (addr ? geocode(addr) : Promise.resolve(null));
+        p.then(function (pt) {
+          if (!pt) { failed++; }
+          else {
+            var hit = state.houses.filter(function (h) { return h.poly && inPoly(pt.lat, pt.lng, h.poly); })[0];
+            if (hit) {
+              if (name) hit.name = name;
+              if (addr) hit.addr = addr;
+              if (qty > 0) hit.qty = qty;
+              refreshLabel(hit);
+              attached++;
+            } else {
+              var h = { lat: pt.lat, lng: pt.lng, name: name, addr: addr, qty: qty > 0 ? qty : 0, done: false, at: '' };
+              state.houses.push(h);
+              addMarker(h);
+              created++;
+            }
+          }
+          setTimeout(step, 150);
+        });
+      }
+      step();
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+
+  // ---- 町丁目の境界（検索して表示）----
+  var bounds = [];          // {name, norm, polys:[[ [lat,lng]... ]...], bbox:[s,w,n,e]}
+  var shown = [];           // 表示中 {b, layer}
+  var DB_NAME = 'haifu-map-bounds', DB_STORE = 'kv';
+  var qEl = document.getElementById('q'), resEl = document.getElementById('bres');
+  var statEl = document.getElementById('bstat'), infoEl = document.getElementById('binfo');
+
+  function idb() {
+    return new Promise(function (ok, ng) {
+      try {
+        var r = indexedDB.open(DB_NAME, 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore(DB_STORE); };
+        r.onsuccess = function () { ok(r.result); };
+        r.onerror = function () { ng(r.error); };
+      } catch (e) { ng(e); }
+    });
+  }
+  function idbSet(k, v) {
+    return idb().then(function (db) {
+      return new Promise(function (ok, ng) {
+        var t = db.transaction(DB_STORE, 'readwrite');
+        t.objectStore(DB_STORE).put(v, k);
+        t.oncomplete = ok; t.onerror = function () { ng(t.error); };
+      });
+    });
+  }
+  function idbGet(k) {
+    return idb().then(function (db) {
+      return new Promise(function (ok, ng) {
+        var rq = db.transaction(DB_STORE).objectStore(DB_STORE).get(k);
+        rq.onsuccess = function () { ok(rq.result); };
+        rq.onerror = function () { ng(rq.error); };
+      });
+    });
+  }
+
+  // 漢数字を数字にして、「新横浜一丁目」と「新横浜1丁目」を同じに扱う
+  function kanjiNum(s) {
+    var d = { '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+    var n = 0;
+    if (s.indexOf('十') >= 0) {
+      var p = s.split('十');
+      n = (p[0] ? d[p[0]] : 1) * 10 + (p[1] ? d[p[1]] : 0);
+    } else {
+      for (var i = 0; i < s.length; i++) n = n * 10 + d[s[i]];
+    }
+    return n;
+  }
+  function norm(s) {
+    s = String(s || '').normalize('NFKC').replace(/[\s　]+/g, '').replace(/[ヶヵケ]/g, 'ケ');
+    return s.replace(/([〇一二三四五六七八九十]+)(丁目|丁)/g, function (m, k, u) { return kanjiNum(k) + u; });
+  }
+
+  function featureName(p) {
+    p = p || {};
+    if (p.S_NAME !== undefined || p.CITY_NAME !== undefined) {
+      return [p.PREF_NAME, p.CITY_NAME, p.S_NAME].filter(function (x) { return x; }).join('');
+    }
+    if (p.N03_001 !== undefined) {
+      return [p.N03_001, p.N03_003, p.N03_004, p.N03_005].filter(function (x) { return x; }).join('');
+    }
+    var keys = Object.keys(p).filter(function (k) { return /NAME|名|町|丁/i.test(k) && typeof p[k] === 'string'; });
+    return keys.map(function (k) { return p[k]; }).join('');
+  }
+
+  function ringToLatLng(r) {
+    var out = new Array(r.length);
+    for (var i = 0; i < r.length; i++) out[i] = [Math.round(r[i][1] * 1e6) / 1e6, Math.round(r[i][0] * 1e6) / 1e6];
+    return out;
+  }
+
+  // GeoJSON の地物を境界データに変換。戻り値: 追加件数。緯度経度でない場合は -1
+  function addFeatures(fc, outList) {
+    var feats = fc.features || (fc.type === 'Feature' ? [fc] : []);
+    var added = 0;
+    for (var i = 0; i < feats.length; i++) {
+      var f = feats[i], g = f.geometry;
+      if (!g || (g.type !== 'Polygon' && g.type !== 'MultiPolygon')) continue;
+      var polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+      var first = polys[0] && polys[0][0] && polys[0][0][0];
+      if (!first || Math.abs(first[0]) > 180 || Math.abs(first[1]) > 90) return -1;
+      if (f.properties && f.properties.S_NAME === '') continue;
+      var name = featureName(f.properties);
+      if (!name) continue;
+      var rings = [], s = 90, w = 180, n = -90, e = -180;
+      polys.forEach(function (poly) {
+        var conv = poly.map(ringToLatLng);
+        rings.push(conv);
+        conv[0].forEach(function (pt) {
+          if (pt[0] < s) s = pt[0]; if (pt[0] > n) n = pt[0];
+          if (pt[1] < w) w = pt[1]; if (pt[1] > e) e = pt[1];
+        });
+      });
+      outList.push({ name: name, norm: norm(name), polys: rings, bbox: [s, w, n, e] });
+      added++;
+    }
+    return added;
+  }
+
+  // 同じ町丁名が飛び地などで複数の区画に分かれているものを1つにまとめる
+  function mergeByName(arr) {
+    var m = {}, out = [];
+    arr.forEach(function (b) {
+      var t = m[b.name];
+      if (!t) { m[b.name] = b; out.push(b); return; }
+      t.polys = t.polys.concat(b.polys);
+      t.bbox = [Math.min(t.bbox[0], b.bbox[0]), Math.min(t.bbox[1], b.bbox[1]), Math.max(t.bbox[2], b.bbox[2]), Math.max(t.bbox[3], b.bbox[3])];
+    });
+    return out;
+  }
+
+  function hasGarble(fc) {
+    var feats = (fc.features || []).slice(0, 30);
+    return feats.some(function (f) {
+      return Object.keys(f.properties || {}).some(function (k) { return String(f.properties[k]).indexOf('�') >= 0; });
+    });
+  }
+
+  // ---- ZIP / Shapefile / DBF を自前で読む（外部の部品に頼らない）----
+  function inflateRaw(u8) {
+    return new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
+      .then(function (b) { return new Uint8Array(b); });
+  }
+  function unzipAll(buf) {
+    var u8 = new Uint8Array(buf), dv = new DataView(buf), eocd = -1, i;
+    for (i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) return Promise.reject(new Error('zip'));
+    var count = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true), jobs = [];
+    for (i = 0; i < count; i++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      var method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      var nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      var lho = dv.getUint32(p + 42, true);
+      var name = new TextDecoder('utf-8').decode(u8.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + elen + clen;
+      if (/\/$/.test(name)) continue;
+      var start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+      var raw = u8.subarray(start, start + csize);
+      (function (nm, m, r) {
+        jobs.push((m === 0 ? Promise.resolve(r) : m === 8 ? inflateRaw(r) : Promise.reject(new Error('zip'))).then(function (d) { return { name: nm, data: d }; }));
+      })(name, method, raw);
+    }
+    return Promise.all(jobs).then(function (list) {
+      var out = {};
+      list.forEach(function (f) { out[f.name.split('/').pop().toLowerCase()] = f.data; });
+      return out;
+    });
+  }
+  function parseShpPolys(u8) {
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), off = 100, out = [];
+    var type = dv.getInt32(32, true);
+    if (type !== 5 && type !== 15 && type !== 25) throw new Error('shape-type');
+    while (off + 8 <= u8.length) {
+      var len = dv.getInt32(off + 4, false) * 2, p = off + 8;
+      off += 8 + len;
+      if (dv.getInt32(p, true) === 0) { out.push(null); continue; }
+      var np = dv.getInt32(p + 36, true), n = dv.getInt32(p + 40, true);
+      var parts = [], j, k;
+      for (j = 0; j < np; j++) parts.push(dv.getInt32(p + 44 + 4 * j, true));
+      var pts = p + 44 + 4 * np, polys = [];
+      for (j = 0; j < np; j++) {
+        var a = parts[j], b = j + 1 < np ? parts[j + 1] : n, ring = [], area = 0;
+        for (k = a; k < b; k++) ring.push([dv.getFloat64(pts + 16 * k, true), dv.getFloat64(pts + 16 * k + 8, true)]);
+        for (k = 0; k + 1 < ring.length; k++) area += ring[k][0] * ring[k + 1][1] - ring[k + 1][0] * ring[k][1];
+        if (area < 0 || !polys.length) polys.push([ring]); else polys[polys.length - 1].push(ring);
+      }
+      out.push({ type: 'MultiPolygon', coordinates: polys });
+    }
+    return out;
+  }
+  function parseDbfRows(u8, label) {
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    var n = dv.getUint32(4, true), hl = dv.getUint16(8, true), rl = dv.getUint16(10, true);
+    var fields = [], o = 32, dec = new TextDecoder(label), i, j;
+    while (o < hl && u8[o] !== 0x0D) {
+      var e = o; while (e < o + 11 && u8[e] !== 0) e++;
+      fields.push({ name: new TextDecoder('ascii').decode(u8.subarray(o, e)), len: u8[o + 16] });
+      o += 32;
+    }
+    var rows = [];
+    for (i = 0; i < n; i++) {
+      var r = hl + i * rl;
+      if (u8[r] === 0x2A) { rows.push(null); continue; }
+      var row = {}, c = r + 1;
+      for (j = 0; j < fields.length; j++) {
+        row[fields[j].name] = dec.decode(u8.subarray(c, c + fields[j].len)).replace(/\0/g, '').trim();
+        c += fields[j].len;
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+  function parseShapefileZip(buf) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('no-zip'));
+    return unzipAll(buf).then(function (files) {
+      var names = Object.keys(files), shpName = names.filter(function (n) { return /\.shp$/.test(n); })[0];
+      var dbfName = names.filter(function (n) { return /\.dbf$/.test(n); })[0];
+      if (!shpName || !dbfName) throw new Error('no-shp');
+      var prj = names.filter(function (n) { return /\.prj$/.test(n); })[0];
+      if (prj && /PROJCS/i.test(new TextDecoder().decode(files[prj]))) throw new Error('projected');
+      var cpgName = names.filter(function (n) { return /\.cpg$/.test(n); })[0];
+      var cpg = cpgName ? new TextDecoder().decode(files[cpgName]).trim() : '';
+      var geoms = parseShpPolys(files[shpName]);
+      var labels = cpg ? [cpg] : ['shift_jis', 'utf-8'], k, fc = null;
+      for (k = 0; k < labels.length; k++) {
+        var rows;
+        try { rows = parseDbfRows(files[dbfName], labels[k]); } catch (e) { continue; }
+        var feats = [];
+        for (var i = 0; i < geoms.length; i++) {
+          if (geoms[i] && rows[i]) feats.push({ type: 'Feature', properties: rows[i], geometry: geoms[i] });
+        }
+        fc = { type: 'FeatureCollection', features: feats };
+        if (!hasGarble(fc)) break;
+      }
+      if (!fc) throw new Error('dbf');
+      return [fc];
+    });
+  }
+
+  function setStatus() {
+    if (!bounds.length) {
+      statEl.textContent = '町丁目の境界を検索するには、先に境界データを読み込んでください（e-Stat「境界データダウンロード」の小地域・町丁字等、世界測地系・緯度経度のShape形式。ZIPのまま読み込めます）。';
+    } else {
+      statEl.textContent = '境界データ ' + bounds.length.toLocaleString() + '件を読み込み済み。町名や区名を入力すると、候補が出ます。';
+    }
+  }
+
+  function loadBoundFiles(files) {
+    var list = [], pending = 0, errors = [], i;
+    statEl.textContent = '読み込み中…（件数が多いと数十秒かかります）';
+    function done() {
+      if (pending > 0) return;
+      if (list.length) {
+        bounds = mergeByName(bounds.concat(list));
+        idbSet('bounds', bounds).catch(function () {});
+      }
+      setStatus();
+      if (errors.length) toast(errors[0]);
+      else toast(list.length + '件の町丁目境界を読み込みました');
+    }
+    function handle(fc, fname) {
+      var n = addFeatures(fc, list);
+      if (n < 0) errors.push('座標が緯度経度ではありません。世界測地系の緯度経度で出力したデータを使ってください（' + fname + '）');
+      else if (n === 0) errors.push('町丁目名の入った境界が見つかりませんでした。地域メッシュではなく、小地域（町丁・字等）のデータを選んでください（' + fname + '）');
+    }
+    for (i = 0; i < files.length; i++) {
+      (function (file) {
+        pending++;
+        var isZip = /\.zip$/i.test(file.name);
+        var rd = new FileReader();
+        rd.onload = function () {
+          var p;
+          if (isZip) {
+            p = parseShapefileZip(rd.result).then(function (arr) { arr.forEach(function (fc) { handle(fc, file.name); }); });
+          } else {
+            try { handle(JSON.parse(rd.result), file.name); p = Promise.resolve(); } catch (e) { p = Promise.reject(e); }
+          }
+          p.catch(function (e) {
+            var m = e && e.message;
+            errors.push(m === 'projected' ? '座標が緯度経度ではありません。世界測地系の緯度経度のShapeを選んでください（' + file.name + '）'
+              : m === 'no-zip' ? 'このブラウザはZIPの読み込みに対応していません。ChromeかEdgeの新しい版でお試しください'
+              : '読み込めませんでした（' + file.name + '）');
+          }).then(function () { pending--; done(); });
+        };
+        rd.onerror = function () { errors.push('ファイルを開けませんでした'); pending--; done(); };
+        if (isZip) rd.readAsArrayBuffer(file); else rd.readAsText(file, 'utf-8');
+      })(files[i]);
+    }
+  }
+
+  document.getElementById('f-bound').addEventListener('change', function (e) {
+    var fl = Array.prototype.slice.call(e.target.files);
+    e.target.value = '';
+    if (fl.length) loadBoundFiles(fl);
+  });
+
+  function inRings(lat, lng, rings) {
+    var inside = false;
+    rings.forEach(function (r) { if (inPoly(lat, lng, r)) inside = !inside; });
+    return inside;
+  }
+  function inBound(b, lat, lng) {
+    var bb = b.bbox;
+    if (lat < bb[0] || lat > bb[2] || lng < bb[1] || lng > bb[3]) return false;
+    for (var i = 0; i < b.polys.length; i++) { if (inRings(lat, lng, b.polys[i])) return true; }
+    return false;
+  }
+
+  function refreshBoundInfo() {
+    if (typeof shown === 'undefined' || !infoEl) return;
+    var act = document.getElementById('bact');
+    if (act) act.hidden = !shown.length;
+    if (!shown.length) { infoEl.textContent = ''; return; }
+    var lines = shown.slice(0, 8).map(function (s) {
+      var tot = 0, done = 0, tq = 0, dq = 0;
+      state.houses.forEach(function (h) {
+        if (inBound(s.b, h.lat, h.lng)) {
+          var q = qtyOf(h);
+          tot++; tq += q;
+          if (h.done) { done++; dq += q; }
+        }
+      });
+      return s.b.name + '：配布済み ' + done + ' / ' + tot + '軒（' + dq + ' / ' + tq + '部）';
+    });
+    if (shown.length > 8) lines.push('ほか ' + (shown.length - 8) + '件の境界を表示中');
+    infoEl.textContent = lines.join('　／　');
+  }
+
+  var BSTYLE = { color: '#6d28d9', weight: 3, fillColor: '#8b5cf6', fillOpacity: 0.06, interactive: false };
+  function showBounds(list) {
+    clearBounds();
+    var all = null;
+    list.forEach(function (b) {
+      var latlngs = b.polys; // 複数ポリゴン（穴あり）
+      var lyr = L.polygon(latlngs, BSTYLE).addTo(map);
+      lyr.bringToBack();
+      if (list.length <= 40) {
+        lyr.bindTooltip(b.name.replace(/^(北海道|東京都|京都府|大阪府|.{2,3}?県)/, ''), { permanent: true, direction: 'center', className: 'bname' });
+      }
+      shown.push({ b: b, layer: lyr });
+      all = all ? all.extend(lyr.getBounds()) : L.latLngBounds(lyr.getBounds().getSouthWest(), lyr.getBounds().getNorthEast());
+    });
+    if (all) map.fitBounds(all, { padding: [30, 30], maxZoom: 17 });
+    refreshBoundInfo();
+  }
+  function clearBounds() {
+    shown.forEach(function (s) { map.removeLayer(s.layer); });
+    shown = [];
+    refreshBoundInfo();
+  }
+  document.getElementById('b-bclear').addEventListener('click', function () { clearBounds(); });
+
+  function search(q) {
+    var toks = String(q || '').normalize('NFKC').split(/[\s　]+/).filter(Boolean).map(norm);
+    if (!toks.length) return [];
+    return bounds.filter(function (b) {
+      return toks.every(function (t) { return b.norm.indexOf(t) >= 0; });
+    });
+  }
+
+  function renderResults() {
+    var q = qEl.value.trim();
+    resEl.textContent = '';
+    if (!q) { resEl.hidden = true; return; }
+    resEl.hidden = false;
+    if (!bounds.length) {
+      var d0 = document.createElement('div');
+      d0.textContent = '境界データが未読み込みです。「境界データを読み込む」からe-StatのShape（ZIP）を選んでください。';
+      resEl.appendChild(d0);
+      return;
+    }
+    var hits = search(q);
+    if (!hits.length) {
+      var d1 = document.createElement('div');
+      d1.textContent = '該当する町丁目がありません。区名・町名の一部（例：新横浜）で試してください。';
+      resEl.appendChild(d1);
+      return;
+    }
+    if (hits.length > 1) {
+      var all = document.createElement('button');
+      all.type = 'button';
+      var shownCount = Math.min(hits.length, 300);
+      all.textContent = '該当する ' + shownCount + '件の境界をすべて表示' + (hits.length > 300 ? '（先頭300件）' : '');
+      all.addEventListener('click', function () { showBounds(hits.slice(0, 300)); resEl.hidden = true; });
+      resEl.appendChild(all);
+    }
+    hits.slice(0, 40).forEach(function (b) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = b.name;
+      btn.addEventListener('click', function () { showBounds([b]); resEl.hidden = true; });
+      resEl.appendChild(btn);
+    });
+    if (hits.length > 40) {
+      var more = document.createElement('div');
+      more.textContent = 'ほか ' + (hits.length - 40) + '件。語を足して絞り込んでください。';
+      resEl.appendChild(more);
+    }
+  }
+  var rt = null;
+  qEl.addEventListener('input', function () { clearTimeout(rt); rt = setTimeout(renderResults, 120); });
+  qEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      var hits = search(qEl.value);
+      if (hits.length) { showBounds(hits.slice(0, 300)); resEl.hidden = true; }
+    }
+  });
+  document.addEventListener('click', function (e) {
+    if (!resEl.contains(e.target) && e.target !== qEl) resEl.hidden = true;
+  });
+  qEl.addEventListener('focus', function () { if (qEl.value.trim()) renderResults(); });
+
+  setStatus();
+  idbGet('bounds').then(function (v) {
+    if (v && v.length) { bounds = v; setStatus(); }
+  }).catch(function () {});
+
+  // ---- 表示中の町丁の家を取り込み、まとめて印をつける ----
+  function insideShown(h) {
+    for (var i = 0; i < shown.length; i++) { if (inBound(shown[i].b, h.lat, h.lng)) return true; }
+    return false;
+  }
+
+  function loadInside() {
+    if (!shown.length) return Promise.resolve(0);
+    var s = 90, w = 180, n = -90, e = -180;
+    shown.forEach(function (x) {
+      var bb = x.b.bbox;
+      s = Math.min(s, bb[0]); w = Math.min(w, bb[1]); n = Math.max(n, bb[2]); e = Math.max(e, bb[3]);
+    });
+    if (n - s > 0.04 || e - w > 0.04) {
+      toast('範囲が広すぎます。町丁目を数か所ずつに絞って表示してください');
+      return Promise.resolve(-1);
+    }
+    var STEP = 0.01, cells = [], la, lo;
+    for (la = s; la < n; la += STEP) {
+      for (lo = w; lo < e; lo += STEP) {
+        cells.push([la, lo, Math.min(la + STEP, n), Math.min(lo + STEP, e)]);
+      }
+    }
+    var seen = {}, els = [], idx = 0;
+    function next() {
+      if (idx >= cells.length) return Promise.resolve();
+      var c = cells[idx++];
+      toast('建物を取得しています… ' + idx + ' / ' + cells.length);
+      var q = '[out:json][timeout:60];way["building"](' + c[0] + ',' + c[1] + ',' + c[2] + ',' + c[3] + ');out geom;';
+      return overpass(q).then(function (d) {
+        d.elements.forEach(function (el) { if (!seen[el.id]) { seen[el.id] = true; els.push(el); } });
+        return next();
+      });
+    }
+    return next().then(function () {
+      var have = {};
+      state.houses.forEach(function (h) { if (h.osm) have[h.osm] = true; });
+      var added = 0;
+      els.forEach(function (el) {
+        var bd = toBuilding(el);
+        if (!bd || have[bd.id] || SKIP_KINDS.indexOf(bd.kind) >= 0 || added >= 5000) return;
+        if (!insideShown({ lat: bd.lat, lng: bd.lng })) return;
+        var h = { lat: bd.lat, lng: bd.lng, poly: bd.poly, osm: bd.id, name: bd.name, addr: bd.addr, done: false, at: '' };
+        state.houses.push(h);
+        addMarker(h);
+        added++;
+      });
+      save(); updateStats();
+      return added;
+    }).catch(function (err) {
+      toast(overpassReason(err));
+      return -1;
+    });
+  }
+
+  function setAll(done) {
+    var c = 0;
+    state.houses.forEach(function (h) {
+      if (!insideShown(h) || h.done === done) return;
+      h.done = done;
+      h.at = done ? now() : '';
+      var m = markers.get(h);
+      if (m) m.setStyle(style(h));
+      c++;
+    });
+    save(); updateStats();
+    return c;
+  }
+
+  document.getElementById('b-load').addEventListener('click', function () {
+    loadInside().then(function (n) {
+      if (n >= 0) toast(n + '軒を取り込みました');
+    });
+  });
+  document.getElementById('b-allon').addEventListener('click', function () {
+    var has = state.houses.some(insideShown);
+    (has ? Promise.resolve(0) : loadInside()).then(function (n) {
+      if (n < 0) return;
+      var c = setAll(true);
+      toast(c + '軒を配布済みにしました');
+    });
+  });
+  document.getElementById('b-alloff').addEventListener('click', function () {
+    toast(setAll(false) + '軒を未配布に戻しました');
+  });
+
+  // ---- メニュー（下から出る）----
+  var sheet = document.getElementById('sheet'), menuBtn = document.getElementById('b-menu');
+  function sheetOpen(on) {
+    sheet.hidden = !on;
+    menuBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  menuBtn.addEventListener('click', function () { sheetOpen(sheet.hidden); });
+  document.getElementById('b-menu-close').addEventListener('click', function () { sheetOpen(false); });
+  map.on('click', function () { if (!sheet.hidden) sheetOpen(false); });
+
+  // ---- clear ----
+  var clearArmed = false, clearTimer = null;
+  var clearBtn = document.getElementById('b-clear');
+  clearBtn.addEventListener('click', function () {
+    if (!clearArmed) {
+      clearArmed = true;
+      clearBtn.textContent = '本当に全消去する';
+      clearTimer = setTimeout(function () { clearArmed = false; clearBtn.textContent = '全消去'; }, 4000);
+      return;
+    }
+    clearTimeout(clearTimer);
+    clearArmed = false;
+    clearBtn.textContent = '全消去';
+    layer.clearLayers();
+    markers.clear();
+    state.houses = [];
+    state.track = [];
+    trackLine.setLatLngs([]);
+    save(); updateStats();
+    toast('すべて消去しました');
+  });
+})();
+</script>
+</body>
+</html>
