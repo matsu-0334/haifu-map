@@ -7,6 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="配布マップ">
 <meta name="theme-color" content="#1b6b4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>配布マップ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
@@ -102,6 +104,8 @@
   #sheet button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   #sheet button.rec { background: var(--todo); border-color: var(--todo); color: #fff; }
   #sheet .hint { margin-top: 14px; }
+  #sheet select { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); min-width: 0; flex: 1 1 140px; }
+  #sheet .binfo { margin-top: 6px; }
   .editbox input { font-size: 16px; padding: 8px 10px; }
   .editbox button { min-height: 40px; }
   .leaflet-popup-content { margin: 12px 14px; }
@@ -148,7 +152,13 @@
 
 <div id="sheet" hidden>
   <div class="sheet-head"><b>メニュー</b><button id="b-menu-close" type="button">閉じる</button></div>
-  <h2>配布エリア</h2>
+  <h2>町丁目データ（自動取得）</h2>
+  <div class="row">
+    <select id="s-pref" aria-label="都道府県"><option value="">読み込み中…</option></select>
+    <button id="b-pref" type="button" class="primary">取得</button>
+  </div>
+  <div id="pref-stat" class="binfo muted"></div>
+  <h2>配布エリア（ZIPから読み込む場合）</h2>
   <div class="row">
     <label class="btn">境界データを読み込む<input id="f-bound" type="file" accept=".zip,.geojson,.json" multiple hidden></label>
     <button id="b-bclear" type="button">境界を消す</button>
@@ -165,6 +175,7 @@
     <label class="btn">保存したCSVを読み込む<input id="f-load" type="file" accept=".csv,text/csv" hidden></label>
     <button id="b-clear" type="button">全消去</button>
   </div>
+  <div class="hint">出典：町丁目の境界は、政府統計の総合窓口(e-Stat)「令和2年国勢調査 小地域（町丁・字等）境界データ」（総務省統計局）を加工して作成。地図は国土地理院、建物の形はOpenStreetMapの情報です。境界は背景地図と精度が異なる場合があります。</div>
   <div class="hint">使い方：上の検索欄で町丁目を検索して境界を表示し、「この町丁の家を取り込む」で家の形が入ります。全部配るときは「全部配布済みにする」で一括して印がつきます。「配布の印」モードで家をタップすると、1軒ずつ 未配布（赤）⇔ 配布済み（緑）を切り替えられます（配らなかった家を戻すときなど）。「表札・建物名」モードで家をタップすると、表札や建物名・住所を入力できます。マンション・アパートは「配布数」に戸数を入れると、地図にも「○部」と出て、画面上の部数にも数えられます（空欄は1部）。配布先リストのCSVに「配布数」の列があれば、一括でも入ります。物置などの不要な建物は「削除」モードで消せます。データはこのブラウザに自動保存されます。</div>
 </div>
 
@@ -200,7 +211,7 @@
     minZoom: 5,
     maxZoom: 19,
     maxNativeZoom: 18,
-    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（国土地理院） / 建物の形：&copy; OpenStreetMap contributors'
+    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（国土地理院） / 建物の形：&copy; OpenStreetMap contributors / 町丁目境界：政府統計の総合窓口(e-Stat)（総務省統計局）を加工して作成'
   }).addTo(map);
   map.on('moveend', function () {
     var c = map.getCenter();
@@ -927,7 +938,7 @@
 
   function setStatus() {
     if (!bounds.length) {
-      statEl.textContent = '町丁目の境界を検索するには、先に境界データを読み込んでください（e-Stat「境界データダウンロード」の小地域・町丁字等、世界測地系・緯度経度のShape形式。ZIPのまま読み込めます）。';
+      statEl.textContent = '町丁目の境界を検索するには、メニューの「町丁目データ」で都道府県を選んで「取得」を押してください。';
     } else {
       statEl.textContent = '境界データ ' + bounds.length.toLocaleString() + '件を読み込み済み。町名や区名を入力すると、候補が出ます。';
     }
@@ -1053,7 +1064,7 @@
     resEl.hidden = false;
     if (!bounds.length) {
       var d0 = document.createElement('div');
-      d0.textContent = '境界データが未読み込みです。「境界データを読み込む」からe-StatのShape（ZIP）を選んでください。';
+      d0.textContent = '町丁目データが未取得です。メニューの「町丁目データ」で都道府県を選んで「取得」を押してください。';
       resEl.appendChild(d0);
       return;
     }
@@ -1189,6 +1200,89 @@
     toast(setAll(false) + '軒を未配布に戻しました');
   });
 
+  // ---- 町丁目データの自動取得（サイトに置いたデータを読む）----
+  var prefSel = document.getElementById('s-pref'), prefBtn = document.getElementById('b-pref'), prefStat = document.getElementById('pref-stat');
+  var prefFiles = [];
+
+  function decodeItems(d) {
+    return d.items.map(function (it) {
+      var polys = it.p.map(function (poly) {
+        return poly.map(function (flat) {
+          var r = [];
+          for (var i = 0; i + 1 < flat.length; i += 2) r.push([flat[i], flat[i + 1]]);
+          return r;
+        });
+      });
+      return { name: it.n, norm: norm(it.n), polys: polys, bbox: it.b };
+    });
+  }
+
+  function loadedPrefs() {
+    var seen = {};
+    bounds.forEach(function (b) {
+      var m = b.name.match(/^(北海道|東京都|京都府|大阪府|.{2,3}?県)/);
+      if (m) seen[m[1]] = true;
+    });
+    return seen;
+  }
+
+  function renderPrefList() {
+    var seen = loadedPrefs();
+    prefSel.textContent = '';
+    if (!prefFiles.length) {
+      var o0 = document.createElement('option');
+      o0.value = ''; o0.textContent = '取得できるデータがありません';
+      prefSel.appendChild(o0);
+      return;
+    }
+    prefFiles.forEach(function (f, i) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = f.pref + '（' + f.count.toLocaleString() + '町丁）' + (seen[f.pref] ? ' 取得済み' : '');
+      prefSel.appendChild(o);
+    });
+    var done = prefFiles.filter(function (f) { return seen[f.pref]; }).length;
+    prefStat.textContent = done ? done + '件の都道府県を取得済みです。' : '都道府県を選んで「取得」を押してください（初回だけ、数MBの通信があります）。';
+  }
+
+  fetch('data/index.json', { cache: 'no-cache' }).then(function (r) {
+    if (!r.ok) throw new Error('http ' + r.status);
+    return r.json();
+  }).then(function (j) {
+    prefFiles = j.files || [];
+    renderPrefList();
+  }).catch(function () {
+    prefSel.textContent = '';
+    var o = document.createElement('option');
+    o.value = ''; o.textContent = '（この画面では使えません）';
+    prefSel.appendChild(o);
+    prefBtn.disabled = true;
+    prefStat.textContent = 'Webのアドレスで開いたときに使えます。ファイルを直接開いている場合は、下の「境界データを読み込む」からZIPを選んでください。';
+  });
+
+  prefBtn.addEventListener('click', function () {
+    var f = prefFiles[parseInt(prefSel.value, 10)];
+    if (!f) return;
+    prefBtn.disabled = true;
+    prefStat.textContent = f.pref + 'のデータを取得しています…';
+    fetch(f.file).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      bounds = mergeByName(bounds.concat(decodeItems(d)));
+      idbSet('bounds', bounds).catch(function () {});
+      setStatus();
+      renderPrefList();
+      prefStat.textContent = f.pref + 'を取得しました（' + d.items.length.toLocaleString() + '町丁）。';
+      toast(f.pref + 'の町丁目データを取得しました');
+    }).catch(function () {
+      prefStat.textContent = '取得できませんでした。電波の良い場所で、もう一度お試しください。';
+    }).then(function () { prefBtn.disabled = false; });
+  });
+
+  // 保存済みデータの読み込みが終わったら、取得済みの表示を更新
+  idbGet('bounds').then(function () { setTimeout(renderPrefList, 300); }).catch(function () {});
+
   // ---- メニュー（下から出る）----
   var sheet = document.getElementById('sheet'), menuBtn = document.getElementById('b-menu');
   function sheetOpen(on) {
@@ -1221,6 +1315,13 @@
     toast('すべて消去しました');
   });
 })();
+</script>
+<script>
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').then(function (r) { r.update(); }).catch(function () {});
+  });
+}
 </script>
 </body>
 </html>
