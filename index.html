@@ -104,8 +104,19 @@
   #sheet button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   #sheet button.rec { background: var(--todo); border-color: var(--todo); color: #fff; }
   #sheet .hint { margin-top: 14px; }
+  #sheet .trk { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 12px; }
+  #sheet .trk .s { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   #sheet select { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); min-width: 0; flex: 1 1 140px; }
   #sheet .binfo { margin-top: 6px; }
+  #sheet input[type=text] { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); min-width: 0; flex: 1 1 140px; }
+  .plan-group { margin: 12px 0 4px; font-weight: 700; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .plan-group button { font-weight: 400; min-height: 36px !important; padding: 4px 10px !important; }
+  #sheet .plan-row { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 12px; }
+  #sheet .plan-row:disabled { opacity: .6; }
+  .plan-row .t { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .plan-row .s { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .plan-bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .plan-bar > i { display: block; height: 100%; background: var(--done); }
   .editbox input { font-size: 16px; padding: 8px 10px; }
   .editbox button { min-height: 40px; }
   .leaflet-popup-content { margin: 12px 14px; }
@@ -124,6 +135,7 @@
     <span>未配布 <b id="n-todo">0</b></span>
     <span>部数 <b id="n-q">0 / 0</b></span>
     <span><b id="n-pct">0</b>%</span>
+    <span id="rec-badge" hidden style="color:var(--todo);font-weight:700">● 軌跡を記録中</span>
   </div>
   <div class="bar"><i id="bar"></i></div>
 </header>
@@ -151,7 +163,18 @@
 <div id="toast" role="status"></div>
 
 <div id="sheet" hidden>
-  <div class="sheet-head"><b>メニュー</b><button id="b-menu-close" type="button">閉じる</button></div>
+  <div class="sheet-head"><b>メニュー <span id="app-ver" style="font-weight:400;font-size:12px;color:var(--muted)"></span></b><button id="b-menu-close" type="button">閉じる</button></div>
+  <h2>担当の町丁目</h2>
+  <div id="plan-who" class="binfo"></div>
+  <div id="plan-list"></div>
+  <div id="plan-admin" class="row">
+    <label class="btn">配布管理表を読み込む（Excel）<input id="f-plan" type="file" accept=".xlsx" hidden></label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input id="in-who" type="text" placeholder="配布員名・ID（例：A）" autocomplete="off">
+    <button id="b-who" type="button">配達員として表示</button>
+    <button id="b-admin" type="button">管理者に戻す</button>
+  </div>
   <h2>町丁目データ（自動取得）</h2>
   <div class="row">
     <select id="s-pref" aria-label="都道府県"><option value="">読み込み中…</option></select>
@@ -163,11 +186,18 @@
     <label class="btn">境界データを読み込む<input id="f-bound" type="file" accept=".zip,.geojson,.json" multiple hidden></label>
     <button id="b-bclear" type="button">境界を消す</button>
   </div>
-  <h2>GPS</h2>
+  <h2>軌跡（歩いた道すじ・日時つき）</h2>
   <div class="row">
     <button id="b-track" type="button">軌跡の記録を開始</button>
+    <button id="b-track-csv" type="button">軌跡をCSVで保存</button>
     <button id="b-bulk" class="primary" type="button" hidden>この範囲の建物を取り込む</button>
   </div>
+  <div class="row" style="margin-top:8px">
+    <select id="s-tdate" aria-label="表示する日付"><option value="">すべての日付</option></select>
+    <button id="b-track-clear" type="button">軌跡を消す</button>
+  </div>
+  <div id="track-stat" class="binfo muted"></div>
+  <div id="track-list"></div>
   <h2>データ</h2>
   <div class="row">
     <button id="b-save" type="button">報告用CSVを保存</button>
@@ -175,6 +205,10 @@
     <label class="btn">保存したCSVを読み込む<input id="f-load" type="file" accept=".csv,text/csv" hidden></label>
     <button id="b-clear" type="button">全消去</button>
   </div>
+  <div class="row" style="margin-top:14px">
+    <button id="b-update" type="button">更新を確認</button>
+  </div>
+  <div id="update-stat" class="binfo muted"></div>
   <div class="hint">出典：町丁目の境界は、政府統計の総合窓口(e-Stat)「令和2年国勢調査 小地域（町丁・字等）境界データ」（総務省統計局）を加工して作成。地図は国土地理院、建物の形はOpenStreetMapの情報です。境界は背景地図と精度が異なる場合があります。</div>
   <div class="hint">使い方：上の検索欄で町丁目を検索して境界を表示し、「この町丁の家を取り込む」で家の形が入ります。全部配るときは「全部配布済みにする」で一括して印がつきます。「配布の印」モードで家をタップすると、1軒ずつ 未配布（赤）⇔ 配布済み（緑）を切り替えられます（配らなかった家を戻すときなど）。「表札・建物名」モードで家をタップすると、表札や建物名・住所を入力できます。マンション・アパートは「配布数」に戸数を入れると、地図にも「○部」と出て、画面上の部数にも数えられます（空欄は1部）。配布先リストのCSVに「配布数」の列があれば、一括でも入ります。物置などの不要な建物は「削除」モードで消せます。データはこのブラウザに自動保存されます。</div>
 </div>
@@ -182,11 +216,12 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 (function () {
+  var APP_VERSION = '2026-12-03.2';
   var KEY = 'haifu-map-v1';
-  var state = { houses: [], track: [], view: null };
+  var state = { houses: [], tracks: [], view: null, plan: [], me: '' };
   try {
     var raw = localStorage.getItem(KEY);
-    if (raw) { var s = JSON.parse(raw); state.houses = s.houses || []; state.track = s.track || []; state.view = s.view || null; }
+    if (raw) { var s = JSON.parse(raw); state.houses = s.houses || []; state.tracks = s.tracks || []; if (s.track && s.track.length && !state.tracks.length) state.tracks = [{ id: 1, start: 0, end: 0, pts: s.track.map(function (q) { return [q[0], q[1], 0]; }) }]; state.view = s.view || null; state.plan = s.plan || []; state.me = s.me || ''; }
   } catch (e) {}
 
   function save() {
@@ -221,7 +256,7 @@
 
   var layer = L.layerGroup().addTo(map);
   var markers = new Map();
-  var trackLine = L.polyline(state.track, { color: '#2563eb', weight: 4, opacity: 0.7 }).addTo(map);
+  var trackLayer = L.layerGroup().addTo(map);
 
   var COLOR_DONE = '#1e8e5a', COLOR_TODO = '#d64545';
   function style(h) {
@@ -361,6 +396,7 @@
     document.getElementById('n-pct').textContent = pct;
     document.getElementById('bar').style.width = pct + '%';
     refreshBoundInfo();
+    if (typeof renderPlan === 'function') renderPlan();
   }
 
   function addMarker(h) {
@@ -559,30 +595,162 @@
     }, geoError, { enableHighAccuracy: true, timeout: 15000 });
   });
 
-  var trackBtn = document.getElementById('b-track');
+  // ---- 軌跡（日付・時刻つき）----
+  var trackBtn = document.getElementById('b-track'), curTrack = null;
+  var saveTimer = null;
+  function saveSoon() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(function () { saveTimer = null; save(); }, 10000);
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function dateOf(ms) { var d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function timeOf(ms, sec) { var d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + (sec ? ':' + pad2(d.getSeconds()) : ''); }
+  function dateLabel(ms) {
+    if (!ms) return '日時なし';
+    var d = new Date(ms), w = '日月火水木金土'[d.getDay()];
+    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + w + ')';
+  }
+  function trackMeters(t) {
+    var m = 0, i;
+    for (i = 1; i < t.pts.length; i++) m += meters({ lat: t.pts[i - 1][0], lng: t.pts[i - 1][1] }, { lat: t.pts[i][0], lng: t.pts[i][1] });
+    return m;
+  }
+  var trackLines = new Map();
+  function popupAt(t, ll) {
+    var best = null, bd = 1e18;
+    t.pts.forEach(function (q) {
+      var d = (q[0] - ll.lat) * (q[0] - ll.lat) + (q[1] - ll.lng) * (q[1] - ll.lng);
+      if (d < bd) { bd = d; best = q; }
+    });
+    var txt = best && best[2] ? dateOf(best[2]) + ' ' + timeOf(best[2], true) : '日時の記録がありません';
+    L.popup().setLatLng(ll).setContent(document.createTextNode('通った日時：' + txt)).openOn(map);
+  }
+  function drawTrack(t, live) {
+    var shownDate = document.getElementById('s-tdate').value;
+    if (shownDate && (!t.start || dateOf(t.start) !== shownDate)) return;
+    var pl = L.polyline(t.pts.map(function (q) { return [q[0], q[1]]; }), { color: live ? '#f97316' : '#2563eb', weight: 5, opacity: 0.75 }).addTo(trackLayer);
+    pl.on('click', function (e) { popupAt(t, e.latlng); });
+    trackLines.set(t, pl);
+  }
+  function redrawTracks() {
+    trackLayer.clearLayers();
+    trackLines.clear();
+    state.tracks.forEach(function (t) { if (t.pts.length > 1) drawTrack(t, t === curTrack); });
+  }
+  function renderTrackList() {
+    var sel = document.getElementById('s-tdate'), cur = sel.value, listEl = document.getElementById('track-list'), statEl2 = document.getElementById('track-stat');
+    var dates = [];
+    state.tracks.forEach(function (t) { if (t.start) { var d = dateOf(t.start); if (dates.indexOf(d) < 0) dates.push(d); } });
+    dates.sort().reverse();
+    sel.textContent = '';
+    var o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'すべての日付'; sel.appendChild(o0);
+    dates.forEach(function (d) { var o = document.createElement('option'); o.value = d; o.textContent = dateLabel(new Date(d + 'T12:00:00').getTime()) + ' ' + d; sel.appendChild(o); });
+    sel.value = dates.indexOf(cur) >= 0 ? cur : '';
+    listEl.textContent = '';
+    var tracks = state.tracks.filter(function (t) { return t.pts.length > 1 && (!sel.value || (t.start && dateOf(t.start) === sel.value)); });
+    var total = 0;
+    tracks.slice().reverse().forEach(function (t) {
+      var m = trackMeters(t); total += m;
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'trk';
+      var a = document.createElement('div');
+      a.style.fontWeight = '600';
+      var endMs = t.end || (t.pts.length ? t.pts[t.pts.length - 1][2] : 0);
+      a.textContent = t.start ? dateLabel(t.start) + ' ' + timeOf(t.start) + '〜' + (endMs ? timeOf(endMs) : '') : '日時なし（以前の記録）';
+      var s = document.createElement('div');
+      s.className = 's';
+      s.textContent = (m / 1000).toFixed(2) + ' km　' + t.pts.length.toLocaleString() + '点' + (t === curTrack ? '　記録中' : '');
+      btn.appendChild(a); btn.appendChild(s);
+      btn.addEventListener('click', function () {
+        var pl = trackLines.get(t);
+        if (pl) map.fitBounds(pl.getBounds(), { padding: [30, 30] });
+        sheetOpen(false);
+      });
+      listEl.appendChild(btn);
+    });
+    statEl2.textContent = tracks.length ? tracks.length + '回の記録、合計 ' + (total / 1000).toFixed(2) + ' km。線をタップすると、通った日時が出ます。' : '記録された軌跡はありません。';
+  }
+  document.getElementById('s-tdate').addEventListener('change', function () { redrawTracks(); renderTrackList(); });
+
+  function finishTrack() {
+    if (!curTrack) return;
+    var t = curTrack; curTrack = null;
+    t.end = t.pts.length ? t.pts[t.pts.length - 1][2] : Date.now();
+    if (t.pts.length < 2) state.tracks.splice(state.tracks.indexOf(t), 1);
+    save(); redrawTracks(); renderTrackList();
+    document.getElementById('rec-badge').hidden = true;
+  }
+  // 前回の記録中に閉じられた軌跡を締める
+  state.tracks.forEach(function (t) { if (!t.end && t.pts.length) t.end = t.pts[t.pts.length - 1][2]; });
+  redrawTracks(); renderTrackList();
+  window.addEventListener('pagehide', function () { save(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) save(); });
+
   trackBtn.addEventListener('click', function () {
     if (watchId !== null) {
       navigator.geolocation.clearWatch(watchId);
       watchId = null;
       trackBtn.textContent = '軌跡の記録を開始';
       trackBtn.classList.remove('rec');
+      finishTrack();
       toast('軌跡の記録を止めました');
       return;
     }
     if (!needGeo()) return;
+    var t0 = Date.now();
+    curTrack = { id: t0, start: t0, end: 0, pts: [] };
+    state.tracks.push(curTrack);
     watchId = navigator.geolocation.watchPosition(function (pos) {
       showMe(pos);
-      if (pos.coords.accuracy > 50) return;
-      var p = [pos.coords.latitude, pos.coords.longitude];
-      var last = state.track[state.track.length - 1];
-      if (last && meters({ lat: last[0], lng: last[1] }, { lat: p[0], lng: p[1] }) < 3) return;
-      state.track.push(p);
-      trackLine.addLatLng(p);
-      save();
+      if (!curTrack || pos.coords.accuracy > 50) return;
+      var ts = pos.timestamp || Date.now();
+      var p = [Math.round(pos.coords.latitude * 1e6) / 1e6, Math.round(pos.coords.longitude * 1e6) / 1e6, ts];
+      var last = curTrack.pts[curTrack.pts.length - 1];
+      if (last && meters({ lat: last[0], lng: last[1] }, { lat: p[0], lng: p[1] }) < 4) return;
+      curTrack.pts.push(p);
+      var lv = trackLines.get(curTrack);
+      if (lv) lv.addLatLng([p[0], p[1]]);
+      else if (curTrack.pts.length >= 2) drawTrack(curTrack, true);
+      saveSoon();
     }, geoError, { enableHighAccuracy: true, maximumAge: 2000 });
     trackBtn.textContent = '軌跡を記録中（タップで停止）';
     trackBtn.classList.add('rec');
-    toast('歩いた道すじを記録します');
+    document.getElementById('rec-badge').hidden = false;
+    toast('歩いた道すじを、日時つきで記録します');
+  });
+
+  document.getElementById('b-track-csv').addEventListener('click', function () {
+    var rows = [['軌跡番号', '日付', '時刻', '緯度', '経度', '配布員']];
+    var n = 0;
+    state.tracks.forEach(function (t) {
+      if (t.pts.length < 2) return;
+      n++;
+      t.pts.forEach(function (q) {
+        rows.push([n, q[2] ? dateOf(q[2]) : '', q[2] ? timeOf(q[2], true) : '', q[0].toFixed(6), q[1].toFixed(6), '"' + String(state.me || '').replace(/"/g, '""') + '"']);
+      });
+    });
+    if (rows.length < 2) { toast('保存できる軌跡がありません'); return; }
+    var text = '﻿' + rows.map(function (r) { return r.join(','); }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = '軌跡_' + dateOf(Date.now()) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+
+  var trkClearArmed = false, trkClearTimer = null, trkClearBtn = document.getElementById('b-track-clear');
+  trkClearBtn.addEventListener('click', function () {
+    if (!trkClearArmed) {
+      trkClearArmed = true;
+      trkClearBtn.textContent = '本当に消す';
+      trkClearTimer = setTimeout(function () { trkClearArmed = false; trkClearBtn.textContent = '軌跡を消す'; }, 4000);
+      return;
+    }
+    clearTimeout(trkClearTimer); trkClearArmed = false; trkClearBtn.textContent = '軌跡を消す';
+    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; trackBtn.textContent = '軌跡の記録を開始'; trackBtn.classList.remove('rec'); document.getElementById('rec-badge').hidden = true; }
+    curTrack = null; state.tracks = [];
+    save(); redrawTracks(); renderTrackList();
+    toast('軌跡を消しました');
   });
 
   // ---- CSV ----
@@ -937,6 +1105,7 @@
   }
 
   function setStatus() {
+    setTimeout(function () { if (typeof renderPlan === 'function') renderPlan(); }, 0);
     if (!bounds.length) {
       statEl.textContent = '町丁目の境界を検索するには、メニューの「町丁目データ」で都道府県を選んで「取得」を押してください。';
     } else {
@@ -1283,13 +1452,249 @@
   // 保存済みデータの読み込みが終わったら、取得済みの表示を更新
   idbGet('bounds').then(function () { setTimeout(renderPrefList, 300); }).catch(function () {});
 
+  // ---- 配布管理表（Excel）の読み込みと、配布員ごとの担当 ----
+  function xmlText(s) {
+    return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(parseInt(n, 10)); }).replace(/&amp;/g, '&');
+  }
+  function colIndex(ref) {
+    var m = /^([A-Z]+)/.exec(ref), n = 0, i;
+    for (i = 0; i < m[1].length; i++) n = n * 26 + (m[1].charCodeAt(i) - 64);
+    return n - 1;
+  }
+  function readXlsxRows(buf) {
+    return unzipAll(buf).then(function (files) {
+      var dec = new TextDecoder('utf-8'), names = Object.keys(files);
+      var sheetName = files['sheet1.xml'] ? 'sheet1.xml' : names.filter(function (n) { return /^sheet\d+\.xml$/.test(n); }).sort()[0];
+      if (!sheetName) throw new Error('xlsx');
+      var shared = [];
+      if (files['sharedstrings.xml']) {
+        var sx = dec.decode(files['sharedstrings.xml']), m, re = /<si>([\s\S]*?)<\/si>|<si\s*\/>/g;
+        while ((m = re.exec(sx))) {
+          var t = '', tm, tre = /<t[^>]*>([\s\S]*?)<\/t>/g;
+          var plain = (m[1] || '').replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
+          while ((tm = tre.exec(plain))) t += tm[1];
+          shared.push(xmlText(t));
+        }
+      }
+      var xml = dec.decode(files[sheetName]), rows = {}, rm, rre = /<row\b[^>]*?\br="(\d+)"[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g;
+      while ((rm = rre.exec(xml))) {
+        var cells = {}, cm, cre = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+        while ((cm = cre.exec(rm[2] || ''))) {
+          var ref = /\br="([A-Z]+\d+)"/.exec(cm[1]);
+          if (!ref) continue;
+          var type = /\bt="(\w+)"/.exec(cm[1]), body = cm[2] || '', v = /<v>([\s\S]*?)<\/v>/.exec(body), val = null;
+          if (type && type[1] === 'inlineStr') {
+            var is = '', im, ire = /<t[^>]*>([\s\S]*?)<\/t>/g;
+            while ((im = ire.exec(body.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '')))) is += im[1];
+            val = xmlText(is);
+          } else if (v) {
+            if (type && type[1] === 's') val = shared[parseInt(v[1], 10)];
+            else if (type && (type[1] === 'str' || type[1] === 'e')) val = xmlText(v[1]);
+            else val = parseFloat(v[1]);
+          }
+          if (val !== null && val !== undefined && val !== '') cells[colIndex(ref[1])] = val;
+        }
+        rows[parseInt(rm[1], 10)] = cells;
+      }
+      return rows;
+    });
+  }
+  function parsePlanRows(rows) {
+    var hr = -1, r, c;
+    Object.keys(rows).map(Number).sort(function (a, b) { return a - b; }).forEach(function (k) {
+      if (hr >= 0) return;
+      var vals = Object.keys(rows[k]).map(function (c2) { return String(rows[k][c2]).trim(); });
+      if (vals.indexOf('市区町村') >= 0 && vals.indexOf('配布員') >= 0) hr = k;
+    });
+    if (hr < 0) return [];
+    var head = rows[hr], col = {};
+    Object.keys(head).forEach(function (c2) {
+      var t = String(head[c2]).replace(/\s/g, '');
+      c2 = parseInt(c2, 10);
+      if (t === 'No') col.no = c2;
+      else if (t === '市区町村') col.city = c2;
+      else if (t === '世帯数') col.hh = c2;
+      else if (t === '配布数') col.qty = c2;
+      else if (t === '配布員') col.who = c2;
+    });
+    if (col.city === undefined || col.who === undefined) return [];
+    var out = [], maxR = Math.max.apply(null, Object.keys(rows).map(Number));
+    for (r = hr + 1; r <= maxR; r++) {
+      var row = rows[r];
+      if (!row) continue;
+      var city = row[col.city], town = row[col.city + 1];
+      if (!city || !town || String(city).indexOf('合計') >= 0) continue;
+      out.push({
+        no: col.no !== undefined ? row[col.no] : out.length + 1,
+        city: String(city).trim(), town: String(town).trim(),
+        hh: col.hh !== undefined && typeof row[col.hh] === 'number' ? row[col.hh] : 0,
+        qty: col.qty !== undefined && typeof row[col.qty] === 'number' ? row[col.qty] : 0,
+        who: row[col.who] !== undefined ? String(row[col.who]).trim() : ''
+      });
+    }
+    return out;
+  }
+  var PREF_RE = /^(北海道|東京都|京都府|大阪府|.{2,3}?県)$/;
+  function matchBound(p) {
+    var key = norm(p.city + p.town), hit = null;
+    bounds.forEach(function (b) {
+      if (hit) return;
+      var i = b.norm.length - key.length;
+      if (i > 0 && b.norm.slice(i) === key && PREF_RE.test(b.norm.slice(0, i))) hit = b;
+    });
+    return hit;
+  }
+
+  // 町丁ごとの進捗：配った部数 ÷ 配布管理表の世帯数
+  function planProgress(p, b) {
+    var done = 0, homes = 0;
+    state.houses.forEach(function (h) {
+      if (!inBound(b, h.lat, h.lng)) return;
+      homes++;
+      if (h.done) done += qtyOf(h);
+    });
+    return { done: done, homes: homes, pct: p.hh > 0 ? Math.min(100, Math.round(done / p.hh * 100)) : null };
+  }
+
+  var planEl = document.getElementById('plan-list'), whoEl = document.getElementById('plan-who');
+  function whoKey(s) { return String(s || '').normalize('NFKC').replace(/\s/g, '').toLowerCase(); }
+
+  function renderPlan() {
+    if (!planEl) return;
+    var me = state.me || '';
+    planEl.textContent = '';
+    whoEl.textContent = me ? '配布員「' + me + '」の担当だけを表示しています。' : '管理者の表示です（全員の担当）。';
+    document.getElementById('plan-admin').hidden = !!me;
+    var all = state.plan || [];
+    if (!all.length) {
+      var e0 = document.createElement('div');
+      e0.className = 'binfo muted';
+      e0.textContent = '管理者が「配布管理表を読み込む」を押して、Excelを選ぶと、配布員ごとの担当の町丁目が並びます。';
+      planEl.appendChild(e0);
+      return;
+    }
+    var rows = all.filter(function (p) { return !me || whoKey(p.who) === whoKey(me); });
+    var order = [];
+    rows.forEach(function (p) { if (order.indexOf(p.who) < 0) order.push(p.who); });
+    order.forEach(function (who) {
+      var mine = rows.filter(function (p) { return p.who === who; });
+      var items = mine.map(function (p) {
+        var b = matchBound(p);
+        return { p: p, b: b, pr: b ? planProgress(p, b) : null };
+      });
+      var hh = 0, dn = 0;
+      items.forEach(function (it) { hh += it.p.hh; if (it.pr) dn += it.pr.done; });
+      var head = document.createElement('div');
+      head.className = 'plan-group';
+      var ht = document.createElement('span');
+      ht.textContent = '配布員 ' + (who || '（未設定）') + '：' + dn.toLocaleString() + ' / ' + hh.toLocaleString() + '世帯' + (hh ? '（' + Math.min(100, Math.round(dn / hh * 100)) + '%）' : '');
+      head.appendChild(ht);
+      var found = items.filter(function (it) { return it.b; });
+      if (found.length) {
+        var allb = document.createElement('button');
+        allb.type = 'button';
+        allb.textContent = '地図に全部表示';
+        allb.addEventListener('click', function () {
+          showBounds(found.map(function (it) { return it.b; }));
+          sheetOpen(false);
+        });
+        head.appendChild(allb);
+      }
+      planEl.appendChild(head);
+      items.forEach(function (it) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'plan-row';
+        var t = document.createElement('div');
+        t.className = 't';
+        var n1 = document.createElement('span'); n1.textContent = it.p.city + it.p.town;
+        var n2 = document.createElement('span'); n2.textContent = it.pr && it.pr.pct !== null ? it.pr.pct + '%' : '';
+        t.appendChild(n1); t.appendChild(n2);
+        var s = document.createElement('div');
+        s.className = 's';
+        s.textContent = it.b
+          ? '世帯数 ' + it.p.hh.toLocaleString() + '　配布済み ' + it.pr.done.toLocaleString() + ' 部　取り込み済みの建物 ' + it.pr.homes.toLocaleString() + '軒'
+          : '世帯数 ' + it.p.hh.toLocaleString() + '　（この町丁目のデータが未取得です）';
+        btn.appendChild(t); btn.appendChild(s);
+        if (it.b) {
+          var bar = document.createElement('div');
+          bar.className = 'plan-bar';
+          var fill = document.createElement('i');
+          fill.style.width = (it.pr.pct || 0) + '%';
+          bar.appendChild(fill);
+          btn.appendChild(bar);
+          btn.addEventListener('click', function () { showBounds([it.b]); sheetOpen(false); });
+        } else {
+          btn.disabled = true;
+        }
+        planEl.appendChild(btn);
+      });
+    });
+  }
+
+  document.getElementById('f-plan').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      readXlsxRows(rd.result).then(function (rows) {
+        var plan = parsePlanRows(rows);
+        if (!plan.length) { toast('配布管理表の形式を読み取れませんでした（「市区町村」「配布員」の見出しが必要です）'); return; }
+        state.plan = plan;
+        save();
+        renderPlan();
+        var ok = plan.filter(function (p) { return matchBound(p); }).length;
+        toast(plan.length + '件の担当を読み込みました。町丁目データと一致：' + ok + '件');
+      }).catch(function () { toast('Excelを読み込めませんでした（.xlsx形式のファイルを選んでください）'); });
+    };
+    rd.readAsArrayBuffer(file);
+  });
+
+  document.getElementById('b-who').addEventListener('click', function () {
+    var v = document.getElementById('in-who').value.trim();
+    if (!v) { toast('配布員名またはIDを入力してください'); return; }
+    var has = (state.plan || []).some(function (p) { return whoKey(p.who) === whoKey(v); });
+    if (!has) { toast('配布管理表に「' + v + '」の担当がありません'); return; }
+    state.me = v;
+    save();
+    renderPlan();
+    toast('配布員「' + v + '」の担当だけを表示します');
+  });
+  document.getElementById('b-admin').addEventListener('click', function () {
+    state.me = '';
+    save();
+    renderPlan();
+  });
+  renderPlan();
+
+  // ---- バージョンの表示と更新の確認 ----
+  document.getElementById('app-ver').textContent = '版 ' + APP_VERSION;
+  document.getElementById('b-update').addEventListener('click', function () {
+    var st = document.getElementById('update-stat');
+    st.textContent = '確認しています…';
+    fetch('index.html?v=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.text();
+    }).then(function (t) {
+      var m = /var APP_VERSION = '([^']+)'/.exec(t);
+      if (!m) { st.textContent = '最新の版を確認できませんでした。'; return; }
+      if (m[1] === APP_VERSION) { st.textContent = '最新の版です（版 ' + APP_VERSION + '）。'; return; }
+      st.textContent = '新しい版（' + m[1] + '）があります。再読み込みします…';
+      setTimeout(function () { location.reload(); }, 800);
+    }).catch(function () {
+      st.textContent = '確認できませんでした。電波のある場所で、もう一度お試しください。';
+    });
+  });
+
   // ---- メニュー（下から出る）----
   var sheet = document.getElementById('sheet'), menuBtn = document.getElementById('b-menu');
   function sheetOpen(on) {
     sheet.hidden = !on;
     menuBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
   }
-  menuBtn.addEventListener('click', function () { sheetOpen(sheet.hidden); });
+  menuBtn.addEventListener('click', function () { if (sheet.hidden) renderTrackList(); sheetOpen(sheet.hidden); });
   document.getElementById('b-menu-close').addEventListener('click', function () { sheetOpen(false); });
   map.on('click', function () { if (!sheet.hidden) sheetOpen(false); });
 
@@ -1309,8 +1714,9 @@
     layer.clearLayers();
     markers.clear();
     state.houses = [];
-    state.track = [];
-    trackLine.setLatLngs([]);
+    state.tracks = [];
+    curTrack = null;
+    redrawTracks(); renderTrackList();
     save(); updateStats();
     toast('すべて消去しました');
   });
